@@ -14,7 +14,7 @@ class ProductController extends Controller
 {
     public function getProducts(Request $request)
     {
-        $products = Product::with('category', 'images', 'variants.images', 'variants.attributes')->get();
+        $products = Product::storeItems()->with('category', 'images', 'variants.images', 'variants.attributes')->get();
 
         return $this->success('Products retrieved successfully', $products);
     }
@@ -295,7 +295,7 @@ class ProductController extends Controller
 
     public function searchProducts(Request $request)
     {
-        $query = Product::with('category', 'images', 'variants.images', 'variants.attributes');
+        $query = Product::storeItems()->with('category', 'images', 'variants.images', 'variants.attributes');
 
         $searchTerm = $request->get('q') ?? $request->get('search');
 

@@ -6,7 +6,9 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 
 class AuthController extends Controller
@@ -243,104 +245,80 @@ class AuthController extends Controller
 
     public function redirectToGoogle()
     {
-        // Debug logging
-        Log::info('Google OAuth Redirect Initiated', [
-            'session_id' => session()->getId(),
-            'session_cookie' => config('session.cookie'),
-            'frontend_url' => config('app.frontend_url'),
-        ]);
-
-        // Store state in session explicitly
-        session()->put('google_oauth_initiated', true);
-        session()->save();
+        if (! config('services.google.client_id') || ! config('services.google.client_secret') || ! config('services.google.redirect')) {
+            return redirect()->away($this->frontendCallback(['error' => 'Google sign-in is not set up yet.']));
+        }
 
         return Socialite::driver('google')->redirect();
     }
 
     public function handleGoogleCallback()
     {
-        // Debug logging
-        Log::info('Google OAuth Callback Received', [
-            'session_id' => session()->getId(),
-            'query_params' => request()->all(),
-            'has_state' => request()->has('state'),
-            'has_code' => request()->has('code'),
-        ]);
-
         try {
-            // Handle the OAuth callback
             $googleUser = Socialite::driver('google')->user();
+        } catch (\Throwable $e) {
+            Log::warning('Google OAuth callback failed: '.$e->getMessage());
 
-            // Log the user data for debugging
-            Log::info('Google User Data', [
-                'id' => $googleUser->id,
-                'name' => $googleUser->name,
-                'email' => $googleUser->email,
-                'avatar' => $googleUser->avatar,
-            ]);
-
-            // Check if user exists with Google ID
-            $user = User::where('google_id', $googleUser->id)->first();
-
-            if (! $user) {
-                // Check if user exists with same email
-                $user = User::where('email', $googleUser->email)->first();
-
-                if ($user) {
-                    // Link Google account to existing user
-                    $user->update([
-                        'google_id' => $googleUser->id,
-                        'avatar' => $googleUser->avatar,
-                    ]);
-                    Log::info('Linked Google account to existing user', ['user_id' => $user->id]);
-                } else {
-                    // Create new user
-                    $user = User::create([
-                        'name' => $googleUser->name,
-                        'email' => $googleUser->email,
-                        'google_id' => $googleUser->id,
-                        'avatar' => $googleUser->avatar,
-                        'password' => Hash::make(uniqid()), // Random password
-                        'type' => 'customer', // Default user type
-                    ]);
-                    Log::info('Created new user from Google', ['user_id' => $user->id]);
-                }
-            }
-
-            // Generate API token
-            $tokenResult = $user->createToken('Personal Access Token');
-            $token = $tokenResult->plainTextToken;
-
-            // Prepare user data for frontend
-            $userData = [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'type' => $user->type,
-                'avatar' => $user->avatar,
-                'token' => $token,
-                'token_type' => 'Bearer',
-            ];
-
-            // Redirect to frontend with token and user data as query parameters
-            $frontendCallbackUrl = config('app.frontend_url').'/auth/google/callback';
-            $userJson = json_encode($userData);
-
-            return redirect()->away("{$frontendCallbackUrl}?token={$token}&user=".urlencode($userJson));
-
-        } catch (\Laravel\Socialite\Two\InvalidStateException $e) {
-            Log::error('InvalidStateException: '.$e->getMessage());
-            $frontendCallbackUrl = config('app.frontend_url').'/auth/google/callback';
-
-            return redirect()->away("{$frontendCallbackUrl}?error=".urlencode('Invalid state - please try again'));
-        } catch (\Exception $e) {
-            Log::error('Google OAuth Error: '.$e->getMessage(), [
-                'trace' => $e->getTraceAsString(),
-            ]);
-            // Redirect to frontend with error
-            $frontendCallbackUrl = config('app.frontend_url').'/auth/google/callback';
-
-            return redirect()->away("{$frontendCallbackUrl}?error=".urlencode('Google authentication failed: '.$e->getMessage()));
+            return redirect()->away($this->frontendCallback(['error' => 'Google sign-in failed. Please try again.']));
         }
+
+        $email = strtolower((string) $googleUser->getEmail());
+        $verified = $googleUser->user['email_verified'] ?? $googleUser->user['verified_email'] ?? false;
+        if ($email === '' || ! filter_var($verified, FILTER_VALIDATE_BOOLEAN)) {
+            return redirect()->away($this->frontendCallback(['error' => 'Your Google email address is not verified.']));
+        }
+
+        $user = User::where('google_id', $googleUser->getId())->first() ?? User::where('email', $email)->first();
+
+        if ($user) {
+            if ($user->is_active === false) {
+                return redirect()->away($this->frontendCallback(['error' => 'This account has been deactivated.']));
+            }
+            $user->update(array_filter([
+                'google_id' => $user->google_id ?: $googleUser->getId(),
+                'avatar' => $user->avatar ?: $googleUser->getAvatar(),
+            ]));
+        } else {
+            $user = User::create([
+                'name' => $googleUser->getName() ?: Str::before($email, '@'),
+                'email' => $email,
+                'google_id' => $googleUser->getId(),
+                'avatar' => $googleUser->getAvatar(),
+                'password' => Hash::make(Str::random(40)),
+                'type' => 'customer',
+            ]);
+            $user->forceFill(['email_verified_at' => now()])->save();
+        }
+
+        // The token never travels in the URL: the browser gets a one-time code
+        // (valid for two minutes) that the frontend server exchanges for it.
+        $code = Str::random(48);
+        Cache::put('google_login:'.$code, $user->id, now()->addMinutes(2));
+
+        return redirect()->away($this->frontendCallback(['code' => $code]));
+    }
+
+    public function exchangeGoogleCode(Request $request)
+    {
+        $request->validate(['code' => 'required|string|max:100']);
+
+        $userId = Cache::pull('google_login:'.$request->code);
+        $user = $userId ? User::find($userId) : null;
+        if (! $user || $user->is_active === false) {
+            return response()->json(['status' => false, 'message' => 'This sign-in link has expired. Please try again.'], 422);
+        }
+
+        return $this->success('Successfully logged in', [
+            'name' => $user->name,
+            'email' => $user->email,
+            'type' => $user->type,
+            'accessToken' => $user->createToken('Personal Access Token')->plainTextToken,
+            'token_type' => 'Bearer',
+        ]);
+    }
+
+    private function frontendCallback(array $query): string
+    {
+        return rtrim(config('app.frontend_url'), '/').'/auth/google/callback?'.http_build_query($query);
     }
 }

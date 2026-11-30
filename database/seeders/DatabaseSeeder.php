@@ -15,6 +15,8 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             DemoSeeder::class,
             IctCourseSeeder::class,
+            BatchSectionSeeder::class,
+            BookSeeder::class,
         ]);
     }
 }

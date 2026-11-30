@@ -19,7 +19,24 @@ class Product extends Model
         'stock',
         'status',
         'category_id',
+        'type',
+        'author',
+        'publisher',
+        'isbn',
+        'language',
+        'edition',
+        'pages',
     ];
+
+    public function scopeBooks($query)
+    {
+        return $query->where('type', 'book');
+    }
+
+    public function scopeStoreItems($query)
+    {
+        return $query->where('type', 'product');
+    }
 
     public function category()
     {

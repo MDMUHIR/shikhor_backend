@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BannerController;
+use App\Http\Controllers\BatchSectionController;
 use App\Http\Controllers\BlogController;
+use App\Http\Controllers\BookController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CertificateController;
@@ -48,6 +50,7 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 
 Route::post('login', [AuthController::class, 'login'])->middleware('throttle:auth');
 Route::post('register', [AuthController::class, 'register'])->middleware('throttle:auth');
+Route::post('auth/google/exchange', [AuthController::class, 'exchangeGoogleCode'])->middleware('throttle:auth');
 
 // Google OAuth routes need session support
 Route::group(['middleware' => ['web']], function () {
@@ -60,7 +63,12 @@ Route::get('products/search', [ProductController::class, 'searchProducts']);
 Route::get('products/{identifier}', [ProductController::class, 'getSingleProduct']);
 Route::get('categories', [CategoryController::class, 'getCategories']);
 
+Route::get('books', [BookController::class, 'index']);
+Route::get('books/authors', [BookController::class, 'authors']);
+Route::get('books/{identifier}', [BookController::class, 'show']);
+
 Route::get('banners', [BannerController::class, 'getBanners']);
+Route::get('batch-section', [BatchSectionController::class, 'show']);
 
 Route::get('delivery-charges', [DeliveryChargeController::class, 'getDeliveryCharges']);
 Route::get('delivery-charges/quote', [DeliveryChargeController::class, 'quote']);
@@ -202,6 +210,14 @@ Route::group(['prefix' => 'admin'], function () {
             Route::post('banners/add', [BannerController::class, 'addBanner']);
             Route::post('banners/update', [BannerController::class, 'updateBanner']);
             Route::delete('banners/delete/{id}', [BannerController::class, 'deleteBanner']);
+
+            Route::get('books', [BookController::class, 'adminIndex']);
+            Route::post('books/add', [BookController::class, 'store']);
+            Route::post('books/update', [BookController::class, 'update']);
+            Route::delete('books/delete/{id}', [BookController::class, 'destroy']);
+
+            Route::get('batch-section', [BatchSectionController::class, 'adminShow']);
+            Route::post('batch-section/update', [BatchSectionController::class, 'update']);
 
             Route::get('delivery-charges', [DeliveryChargeController::class, 'getDeliveryCharges']);
             Route::post('delivery-charges/add', [DeliveryChargeController::class, 'addDeliveryCharge']);
