@@ -74,7 +74,16 @@ class CourseSectionController extends Controller
             return $this->error('Course section not found', 404);
         }
 
+        $course = $section->course;
+        $lessonIds = $section->lessons()->pluck('id');
         $section->delete();
+
+        // keep the lessons (and their videos) visible by moving them to another section
+        if ($lessonIds->isNotEmpty()) {
+            \App\Models\Lesson::whereIn('id', $lessonIds)->update(['course_section_id' => $course->defaultSection()->id]);
+        }
+
+        $course->refreshLessonStats();
 
         return $this->success('Course section deleted successfully', null);
     }

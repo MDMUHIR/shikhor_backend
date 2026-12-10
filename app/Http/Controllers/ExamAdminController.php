@@ -112,7 +112,7 @@ class ExamAdminController extends Controller
             ->with('course:id,title,slug')
             ->withCount(['questions', 'attempts'])
             ->withSum('questions', 'marks')
-            ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('course_id', Course::where('instructor_id', $user->id)->pluck('id')))
+            ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('course_id', Course::taughtBy($user->id)->pluck('id')))
             ->when($request->filled('course_id'), fn ($q) => $q->where('course_id', $request->course_id))
             ->latest('id')
             ->get();

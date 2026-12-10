@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 
 class BatchSectionController extends Controller
 {
-    private const COURSE_RELATIONS = ['category', 'instructor:id,name,headline,bio,avatar,is_active'];
+    private const COURSE_RELATIONS = ['category', 'instructors'];
 
     /** Public: the section for the home page; featured course only when it is published. */
     public function show()

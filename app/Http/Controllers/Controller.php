@@ -10,7 +10,7 @@ class Controller extends BaseController
 {
     use AuthorizesRequests, ValidatesRequests;
 
-    /** Admins manage everything; instructors only the courses they own. */
+    /** Admins manage everything; instructors only the courses they teach. */
     protected function canManageCourse(?\App\Models\Course $course): bool
     {
         $user = request()->user();
@@ -19,7 +19,7 @@ class Controller extends BaseController
             return false;
         }
 
-        return $user->isAdmin() || ($user->isInstructor() && (int) $course->instructor_id === $user->id);
+        return $user->isAdmin() || ($user->isInstructor() && $course->isTaughtBy($user));
     }
 
     /** A real HTTP 404 (the legacy error() helper answers 200). */

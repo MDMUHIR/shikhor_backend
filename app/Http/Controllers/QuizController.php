@@ -214,7 +214,7 @@ class QuizController extends Controller
         $query = Quiz::query()->withCount('questions');
 
         if (! $request->user()->isAdmin()) {
-            $query->whereIn('course_id', \App\Models\Course::where('instructor_id', $request->user()->id)->pluck('id'));
+            $query->whereIn('course_id', \App\Models\Course::taughtBy($request->user()->id)->pluck('id'));
         }
 
         if ($request->filled('course_id')) {

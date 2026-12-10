@@ -6,6 +6,7 @@ use App\Models\Course;
 use App\Models\Lesson;
 use App\Services\CourseFormatter;
 use App\Services\VideoUrlService;
+use App\Support\Slug;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -22,6 +23,8 @@ class CourseController extends Controller
     {
         return [
             'instructor_id' => 'nullable|exists:users,id',
+            'instructor_ids' => 'nullable|array|max:10',
+            'instructor_ids.*' => 'integer|distinct|exists:users,id',
             'short_description' => 'nullable|string|max:500',
             'banner' => 'nullable|string|max:2048',
             'discount_starts_at' => 'nullable|date',
@@ -60,8 +63,9 @@ class CourseController extends Controller
 
         // Instructors always own what they create; only admins can assign instructors.
         if ($user->isAdmin()) {
-            if ($request->has('instructor_id')) {
-                $data['instructor_id'] = $request->instructor_id;
+            $ids = $this->requestedInstructorIds($request);
+            if ($ids !== null) {
+                $data['instructor_id'] = $ids[0] ?? null;
             }
         } elseif (! $course) {
             $data['instructor_id'] = $user->id;
@@ -76,6 +80,37 @@ class CourseController extends Controller
         return $data;
     }
 
+    /**
+     * Instructor ids chosen in the request, lead first; null when the request does not mention them.
+     * The single `instructor_id` field is still accepted.
+     */
+    private function requestedInstructorIds(Request $request): ?array
+    {
+        if ($request->has('instructor_ids')) {
+            return array_values(array_unique(array_map('intval', array_filter((array) $request->input('instructor_ids')))));
+        }
+
+        if ($request->has('instructor_id')) {
+            return $request->filled('instructor_id') ? [(int) $request->instructor_id] : [];
+        }
+
+        return null;
+    }
+
+    private function syncInstructors(Request $request, Course $course): void
+    {
+        $ids = $request->user()->isAdmin() ? $this->requestedInstructorIds($request) : null;
+
+        if ($ids === null) {
+            return;
+        }
+
+        $course->instructors()->sync(
+            collect($ids)->mapWithKeys(fn (int $id, int $order) => [$id => ['sort_order' => $order]])->all()
+        );
+        $course->unsetRelation('instructors');
+    }
+
     /** Instructors cannot self-publish: their "published" requests go to review. */
     private function resolveStatus(Request $request, string $status): string
     {
@@ -84,7 +119,7 @@ class CourseController extends Controller
 
     public function index(Request $request)
     {
-        $query = Course::query()->published()->with(['category', 'instructor:id,name,headline,bio,avatar,is_active']);
+        $query = Course::query()->published()->with(['category', 'instructors']);
 
         $this->applyFilters($query, $request);
 
@@ -102,7 +137,7 @@ class CourseController extends Controller
         $course = Course::query()
             ->published()
             ->with([
-                'category', 'instructor:id,name,headline,bio,avatar,is_active',
+                'category', 'instructors',
                 'sections.lessons' => fn ($query) => $query->where('is_published', true),
             ])
             ->where('slug', $slug)
@@ -140,10 +175,10 @@ class CourseController extends Controller
 
     public function adminIndex(Request $request)
     {
-        $query = Course::query()->with(['category', 'instructor:id,name,headline,bio,avatar,is_active']);
+        $query = Course::query()->with(['category', 'instructors']);
 
         if (! $request->user()->isAdmin()) {
-            $query->where('instructor_id', $request->user()->id);
+            $query->taughtBy($request->user()->id);
         }
 
         if ($request->filled('search')) {
@@ -260,6 +295,8 @@ class CourseController extends Controller
             'published_at' => $status === 'published' ? now() : null,
         ]);
 
+        $this->syncInstructors($request, $course);
+
         return $this->success(
             'Course created successfully',
             $this->formatter->formatCourse($course->fresh('category'))
@@ -295,7 +332,10 @@ class CourseController extends Controller
         $payload = [
             'course_category_id' => $request->has('course_category_id') ? $request->course_category_id : $course->course_category_id,
             'title' => $request->title,
-            'slug' => $request->filled('slug') ? Str::slug($request->slug) : $course->slug,
+            // sent but empty means "generate it again from the title"; not sent keeps the current one
+            'slug' => $request->filled('slug')
+                ? Str::slug($request->slug)
+                : ($request->has('slug') ? Course::uniqueSlug($request->title, $course->id) : $course->slug),
             'subtitle' => $request->subtitle,
             'description' => $request->description,
             'thumbnail' => $this->resolveThumbnail($request, $course->thumbnail),
@@ -323,6 +363,7 @@ class CourseController extends Controller
         }
 
         $course->update($payload);
+        $this->syncInstructors($request, $course);
 
         return $this->success(
             'Course updated successfully',

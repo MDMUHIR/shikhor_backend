@@ -87,7 +87,7 @@ class DashboardController extends Controller
         $isAdmin = $user->isAdmin();
 
         $courseIds = Course::query()
-            ->when(! $isAdmin, fn ($q) => $q->where('instructor_id', $user->id))
+            ->when(! $isAdmin, fn ($q) => $q->taughtBy($user->id))
             ->pluck('id');
 
         $days = min(max((int) $request->query('days', 30), 1), 365);

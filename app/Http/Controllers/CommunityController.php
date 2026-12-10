@@ -450,7 +450,7 @@ class CommunityController extends Controller
 
         $target = \App\Models\User::find($request->user_id);
 
-        if ($target->isAdmin() || (int) $course->instructor_id === $target->id) {
+        if ($target->isAdmin() || $course->isTaughtBy($target)) {
             return $this->error('Staff cannot be muted');
         }
 

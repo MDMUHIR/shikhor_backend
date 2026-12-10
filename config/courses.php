@@ -45,7 +45,7 @@ return [
     'video_disk' => env('COURSE_VIDEO_DISK', 'local'),
     // Disk for downloadable lesson files (keep private; use an s3 disk in production)
     'resource_disk' => env('COURSE_RESOURCE_DISK', 'local'),
-    'video_max_size_kb' => (int) env('COURSE_VIDEO_MAX_SIZE_KB', 524288),
+    'video_max_size_kb' => (int) env('COURSE_VIDEO_MAX_SIZE_KB', 2097152),
 
     /*
     |--------------------------------------------------------------------------
@@ -57,7 +57,7 @@ return [
     |
     */
 
-    'video_stream_url_ttl' => (int) env('COURSE_VIDEO_STREAM_TTL', 60),
+    'video_stream_url_ttl' => (int) env('COURSE_VIDEO_STREAM_TTL', 360),
 
     /*
     |--------------------------------------------------------------------------

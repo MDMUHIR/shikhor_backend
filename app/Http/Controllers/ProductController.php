@@ -7,6 +7,7 @@ use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\VariantImage;
 use App\Models\VariantAttribute;
+use App\Support\Slug;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -51,7 +52,7 @@ class ProductController extends Controller
 
         $product = Product::create([
             'name' => $request->name,
-            'slug' => $request->slug ?? Str::slug($request->name),
+            'slug' => Slug::unique(Product::class, $request->slug ?? $request->name, 'product'),
             'description' => $request->description ?? '',
             'short_description' => $request->short_description ?? '',
             'price' => $request->price ?? 0,
@@ -184,7 +185,8 @@ class ProductController extends Controller
 
         $updateData = [];
         if ($request->has('name')) $updateData['name'] = $request->name;
-        if ($request->has('slug')) $updateData['slug'] = $request->slug;
+        // an emptied slug field means "generate it again from the name"
+        if ($request->has('slug')) $updateData['slug'] = Slug::unique(Product::class, $request->slug ?? $request->name, 'product', $product->id);
         if ($request->has('description')) $updateData['description'] = $request->description;
         if ($request->has('short_description')) $updateData['short_description'] = $request->short_description;
         if ($request->has('price')) $updateData['price'] = $request->price;

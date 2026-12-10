@@ -29,7 +29,7 @@ class CommunityService
             return null;
         }
 
-        if ($user->isAdmin() || ($user->isInstructor() && (int) $course->instructor_id === $user->id)) {
+        if ($user->isAdmin() || ($user->isInstructor() && $course->isTaughtBy($user))) {
             return 'staff';
         }
 
@@ -121,7 +121,7 @@ class CommunityService
             'id' => $user->id,
             'name' => $user->name,
             'avatar' => $user->avatar,
-            'badge' => $user->isAdmin() ? 'admin' : ((int) $course->instructor_id === $user->id ? 'instructor' : null),
+            'badge' => $user->isAdmin() ? 'admin' : ($course->isTaughtBy($user) ? 'instructor' : null),
         ];
     }
 

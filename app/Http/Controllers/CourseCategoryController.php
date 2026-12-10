@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CourseCategory;
+use App\Support\Slug;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -70,7 +71,9 @@ class CourseCategoryController extends Controller
 
         $category->fill([
             'name' => $request->name,
-            'slug' => $request->filled('slug') ? Str::slug($request->slug) : $category->slug,
+            'slug' => $request->filled('slug')
+                ? Str::slug($request->slug)
+                : ($request->has('slug') ? CourseCategory::uniqueSlug($request->name, $category->id) : $category->slug),
             'description' => $request->description,
             'image' => $this->resolveImage($request, $category->image),
             'status' => $request->has('status') ? $request->boolean('status') : $category->status,

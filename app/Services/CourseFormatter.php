@@ -12,12 +12,14 @@ class CourseFormatter
 {
     public function formatCourse(Course $course, bool $includeCurriculum = false): array
     {
-        // Every course payload carries its public instructor profile (cheap when already eager loaded).
-        $course->loadMissing('instructor:id,name,headline,bio,avatar,type,is_active');
+        // Every course payload carries its public instructor profiles (cheap when already eager loaded).
+        $course->loadMissing('instructors');
 
-        if ($course->instructor && ($course->instructor->is_active === false)) {
-            $course->setRelation('instructor', null);
-        }
+        $instructors = $course->instructors
+            ->filter(fn (User $user) => $user->is_active !== false)
+            ->map(fn (User $user) => $user->only(['id', 'name', 'headline', 'bio', 'avatar']))
+            ->values()
+            ->all();
 
         $data = [
             'id' => $course->id,
@@ -39,8 +41,10 @@ class CourseFormatter
             'short_description' => $course->short_description,
             'banner' => $course->banner,
             'promo_video_source' => $course->promo_video_source,
-            'instructor' => $course->instructor ? ['id' => $course->instructor->id, 'name' => $course->instructor->name, 'headline' => $course->instructor->headline, 'bio' => $course->instructor->bio, 'avatar' => $course->instructor->avatar] : null,
+            'instructor' => $instructors[0] ?? null,
             'instructor_id' => $course->instructor_id,
+            'instructors' => $instructors,
+            'instructor_ids' => $course->instructors->pluck('id')->all(),
             'tags' => $course->tags ?? [],
             'target_audience' => $course->target_audience ?? [],
             'certificate_enabled' => (bool) $course->certificate_enabled,
@@ -156,6 +160,8 @@ class CourseFormatter
             'video_mime' => $lesson->video_mime,
             'video_size' => $lesson->video_size,
             'video_status' => $lesson->video_status,
+            // playable link for the preview button in the course editor
+            'video' => $lesson->type === 'video' ? $this->videoPayload($lesson, request()->user(), true) : null,
             'completion_threshold' => $lesson->completion_threshold,
             'is_required' => $lesson->is_required,
             'duration_seconds' => $lesson->duration_seconds,

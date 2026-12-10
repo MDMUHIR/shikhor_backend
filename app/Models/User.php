@@ -54,7 +54,7 @@ class User extends Authenticatable
 
     public function taughtCourses()
     {
-        return $this->hasMany(Course::class, 'instructor_id');
+        return $this->belongsToMany(Course::class, 'course_instructor');
     }
 
     public function isAdmin(): bool

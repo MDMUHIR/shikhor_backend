@@ -126,6 +126,10 @@ Route::group(['prefix' => 'admin'], function () {
 
         Route::get('courses/{courseId}/lessons', [LessonController::class, 'adminIndex']);
         Route::get('lessons/{id}', [LessonController::class, 'adminShow']);
+        // Large videos arrive in many small pieces, so the general rate limit does not fit here.
+        Route::post('lesson-uploads', [\App\Http\Controllers\LessonUploadController::class, 'store'])
+            ->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class.':api')
+            ->middleware('throttle:1200,1');
         Route::post('lessons/add', [LessonController::class, 'store']);
         Route::post('lessons/update', [LessonController::class, 'update']);
         Route::post('lessons/reorder', [LessonController::class, 'reorder']);

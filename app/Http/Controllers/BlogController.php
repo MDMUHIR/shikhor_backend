@@ -6,6 +6,7 @@ use App\Models\Blog;
 use App\Models\BlogCategory;
 use App\Models\BlogImage;
 use App\Models\BlogTag;
+use App\Support\Slug;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -214,7 +215,7 @@ class BlogController extends Controller
 
         $category = BlogCategory::create([
             'name' => $request->name,
-            'slug' => Str::slug($request->name),
+            'slug' => Slug::unique(BlogCategory::class, $request->name, 'category'),
             'description' => $request->description,
             'color' => $request->color,
             'sort_order' => $request->sort_order ?? 0,
@@ -240,7 +241,7 @@ class BlogController extends Controller
         }
 
         $category->name = $request->name;
-        $category->slug = Str::slug($request->name);
+        $category->slug = Slug::unique(BlogCategory::class, $request->name, 'category', $category->id);
         $category->description = $request->description;
         $category->color = $request->color;
         $category->sort_order = $request->sort_order ?? 0;
@@ -277,7 +278,7 @@ class BlogController extends Controller
 
         $tag = BlogTag::create([
             'name' => $request->name,
-            'slug' => Str::slug($request->name),
+            'slug' => Slug::unique(BlogTag::class, $request->name, 'tag'),
         ]);
 
         return $this->success('Blog tag added successfully', $tag);
@@ -296,7 +297,7 @@ class BlogController extends Controller
         }
 
         $tag->name = $request->name;
-        $tag->slug = Str::slug($request->name);
+        $tag->slug = Slug::unique(BlogTag::class, $request->name, 'tag', $tag->id);
         $tag->save();
 
         return $this->success('Blog tag updated successfully', $tag);

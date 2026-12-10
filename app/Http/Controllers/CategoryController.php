@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Slug;
 use Illuminate\Http\Request;
 use App\Models\Category;
 use Illuminate\Support\Str;
@@ -26,7 +27,7 @@ class CategoryController extends Controller
 
         $category = new Category();
         $category->name = $request->name;
-        $category->slug = Str::slug($request->name);
+        $category->slug = Slug::unique(Category::class, $request->name, 'category');
         $category->description = $request->description;
         $category->image = "images/".$image_name;
         // $category->status = $request->status;

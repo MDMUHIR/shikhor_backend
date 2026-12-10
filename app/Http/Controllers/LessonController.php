@@ -73,6 +73,8 @@ class LessonController extends Controller
             'video_source' => 'nullable|in:external,upload,youtube',
             'video_url' => ['nullable', 'url:https', 'max:2048'],
             'video' => $this->videoRules(),
+            'video_upload_id' => 'nullable|uuid',
+            'video_upload_name' => 'nullable|string|max:255',
             'duration_seconds' => 'nullable|integer|min:0',
             'content' => 'nullable|string',
             'is_preview' => 'nullable|boolean',
@@ -83,13 +85,16 @@ class LessonController extends Controller
         $course = Course::findOrFail($request->course_id);
         $this->checkSection($request->course_section_id, $course->id);
         $this->checkVideoUrl($request);
+        // checked before saving so a bad upload does not leave a lesson without its video
+        $video = $this->incomingVideo($request);
 
         $lesson = Lesson::create([
             'completion_threshold' => $request->completion_threshold,
             'is_required' => $request->has('is_required') ? $request->boolean('is_required') : true,
             'video_thumbnail' => $request->video_thumbnail,
             'course_id' => $course->id,
-            'course_section_id' => $request->course_section_id,
+            // a lesson outside every section would not show in the curriculum
+            'course_section_id' => $request->course_section_id ?: $course->defaultSection()->id,
             'title' => $request->title,
             'slug' => $request->filled('slug') ? Str::slug($request->slug) : Str::slug($request->title),
             'description' => $request->description,
@@ -104,7 +109,7 @@ class LessonController extends Controller
         ]);
 
         $this->normalizeVideo($lesson);
-        $this->attachVideo($request, $lesson, $course);
+        $this->attachVideo($video, $lesson, $course);
 
         $course->refreshLessonStats();
 
@@ -130,6 +135,8 @@ class LessonController extends Controller
             'video_source' => 'nullable|in:external,upload,youtube',
             'video_url' => ['nullable', 'url:https', 'max:2048'],
             'video' => $this->videoRules(),
+            'video_upload_id' => 'nullable|uuid',
+            'video_upload_name' => 'nullable|string|max:255',
             'duration_seconds' => 'nullable|integer|min:0',
             'content' => 'nullable|string',
             'is_preview' => 'nullable|boolean',
@@ -142,9 +149,12 @@ class LessonController extends Controller
         $type = $request->input('type', $lesson->type);
         $this->checkSection($request->course_section_id, $lesson->course_id);
         $this->checkVideoUrl($request);
+        $video = $type === 'video' ? $this->incomingVideo($request) : null;
 
         $payload = [
-            'course_section_id' => $request->has('course_section_id') ? $request->course_section_id : $lesson->course_section_id,
+            'course_section_id' => $request->has('course_section_id')
+                ? ($request->course_section_id ?: $lesson->course->defaultSection()->id)
+                : $lesson->course_section_id,
             'title' => $request->title,
             'slug' => $request->filled('slug') ? Str::slug($request->slug) : $lesson->slug,
             'description' => $request->description,
@@ -184,7 +194,7 @@ class LessonController extends Controller
 
         if ($type === 'video') {
             $this->normalizeVideo($lesson);
-            $this->attachVideo($request, $lesson, $lesson->course);
+            $this->attachVideo($video, $lesson, $lesson->course);
         }
 
         $lesson->course->refreshLessonStats();
@@ -251,7 +261,7 @@ class LessonController extends Controller
         $course = Course::query()
             ->with([
                 'category',
-                'instructor',
+                'instructors',
                 'sections.lessons.quiz',
                 'sections.lessons.resources',
                 'lessons.quiz',
@@ -378,8 +388,9 @@ class LessonController extends Controller
             $user = \App\Models\User::find($request->query('user'));
         }
 
+        $isStaff = $user && ($user->isAdmin() || ($user->isInstructor() && $lesson->course->isTaughtBy($user)));
         $allowed = $request->hasValidSignature()
-            && ($lesson->is_preview || ($user && $this->access->hasActiveAccess($user, $lesson->course)));
+            && ($lesson->is_preview || $isStaff || ($user && $this->access->hasActiveAccess($user, $lesson->course)));
 
         if (! $allowed) {
             return $this->error('This video URL is no longer valid', null);
@@ -526,25 +537,61 @@ class LessonController extends Controller
     {
         $maxKb = (int) config('courses.video_max_size_kb', 524288);
 
-        return 'nullable|file|max:'.$maxKb.'|mimetypes:video/mp4,video/webm,video/quicktime,video/x-matroska';
+        return 'nullable|file|max:'.$maxKb.'|mimetypes:'.implode(',', LessonUploadController::VIDEO_TYPES);
     }
 
-    private function attachVideo(Request $request, Lesson $lesson, ?Course $course): void
+    /** The video sent with this request: a small direct file, or a finished chunked upload. */
+    private function incomingVideo(Request $request): \Illuminate\Http\UploadedFile|\Illuminate\Http\File|null
     {
-        if (! $request->hasFile('video') || ! $course) {
+        if ($request->hasFile('video')) {
+            return $request->file('video');
+        }
+
+        if (! $request->filled('video_upload_id')) {
+            return null;
+        }
+
+        $path = LessonUploadController::partPath($request->user()->id, $request->video_upload_id);
+
+        if (! is_file($path)) {
+            throw ValidationException::withMessages(['video' => ['The upload was not found. Please choose the video again.']]);
+        }
+
+        $file = new \Illuminate\Http\File($path);
+
+        if (! in_array($file->getMimeType(), LessonUploadController::VIDEO_TYPES, true)) {
+            @unlink($path);
+            throw ValidationException::withMessages(['video' => ['This file is not a supported video. Use MP4 or WebM.']]);
+        }
+
+        return $file;
+    }
+
+    private function attachVideo(\Illuminate\Http\UploadedFile|\Illuminate\Http\File|null $file, Lesson $lesson, ?Course $course): void
+    {
+        if (! $file || ! $course) {
             return;
         }
 
-        $diskName = config('courses.video_disk', 'local');
-        $disk = Storage::disk($diskName);
-        $file = $request->file('video');
+        $disk = Storage::disk(config('courses.video_disk', 'local'));
+        $isUpload = $file instanceof \Illuminate\Http\UploadedFile;
+        $mime = $file->getMimeType();
+        $size = $file->getSize();
 
         $existing = $lesson->video_path;
-        $extension = $file->getClientOriginalExtension() ?: 'mp4';
+        $original = $isUpload ? $file->getClientOriginalName() : (string) request('video_upload_name');
+        $extension = strtolower(pathinfo($original, PATHINFO_EXTENSION));
+        $extension = in_array($extension, ['mp4', 'm4v', 'webm', 'mov', 'mkv'], true) ? $extension : 'mp4';
         $name = Str::uuid().'.'.$extension;
         $path = 'courses/'.$course->id.'/lessons/'.$lesson->id.'/'.$name;
 
-        $disk->putFileAs(dirname($path), $file, basename($path));
+        if ($disk->putFileAs(dirname($path), $file, basename($path)) === false) {
+            throw ValidationException::withMessages(['video' => ['The video could not be stored. Check the free disk space.']]);
+        }
+
+        if (! $isUpload) {
+            @unlink($file->getPathname());
+        }
 
         if ($existing && $existing !== $path) {
             $this->deleteStoredVideo($existing);
@@ -555,8 +602,8 @@ class LessonController extends Controller
             'video_path' => $path,
             'video_url' => null,
             'video_external_id' => null,
-            'video_mime' => $file->getMimeType(),
-            'video_size' => $file->getSize(),
+            'video_mime' => $mime,
+            'video_size' => $size,
             'video_status' => 'ready',
         ])->save();
     }

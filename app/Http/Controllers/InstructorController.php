@@ -45,8 +45,8 @@ class InstructorController extends Controller
 
         $courses = Course::query()
             ->published()
-            ->with(['category', 'instructor:id,name,headline,bio,avatar,is_active'])
-            ->where('instructor_id', $instructor->id)
+            ->with(['category', 'instructors'])
+            ->taughtBy($instructor->id)
             ->orderByDesc('total_students')
             ->get();
 

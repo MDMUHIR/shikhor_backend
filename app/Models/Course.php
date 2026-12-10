@@ -86,9 +86,39 @@ class Course extends Model
         return $this->belongsTo(CourseCategory::class, 'course_category_id');
     }
 
+    /** The lead instructor (the first one in the list). */
     public function instructor()
     {
         return $this->belongsTo(User::class, 'instructor_id');
+    }
+
+    /** Everyone who teaches the course, lead first. */
+    public function instructors()
+    {
+        return $this->belongsToMany(User::class, 'course_instructor')
+            ->withPivot('sort_order')
+            ->orderByPivot('sort_order');
+    }
+
+    public function isTaughtBy(User $user): bool
+    {
+        return (int) $this->instructor_id === $user->id || $this->instructors->contains('id', $user->id);
+    }
+
+    public function scopeTaughtBy($query, int $userId)
+    {
+        return $query->whereHas('instructors', fn ($q) => $q->whereKey($userId));
+    }
+
+    protected static function booted(): void
+    {
+        // whoever is set as lead is always part of the instructor list
+        static::saved(function (Course $course) {
+            if ($course->instructor_id && ($course->wasRecentlyCreated || $course->wasChanged('instructor_id'))) {
+                $course->instructors()->syncWithoutDetaching([$course->instructor_id => ['sort_order' => 0]]);
+                $course->unsetRelation('instructors');
+            }
+        });
     }
 
     public function sections()
@@ -182,6 +212,13 @@ class Course extends Model
             'rating_count' => (int) ($stats->review_count ?? 0),
             'rating_avg' => round((float) ($stats->review_avg ?? 0), 2),
         ])->saveQuietly();
+    }
+
+    /** Where a lesson goes when no section is chosen: the last one, created if there is none. */
+    public function defaultSection(): CourseSection
+    {
+        return $this->sections()->get()->last()
+            ?? $this->sections()->create(['title' => 'Course content', 'sort_order' => 0]);
     }
 
     public function refreshLessonStats(): void

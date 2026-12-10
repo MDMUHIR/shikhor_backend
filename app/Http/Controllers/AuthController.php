@@ -152,7 +152,7 @@ class AuthController extends Controller
             return $this->error('This user has orders or enrollments. Deactivate the account instead of deleting it.');
         }
 
-        if ($user->isInstructor() && \App\Models\Course::where('instructor_id', $user->id)->exists()) {
+        if ($user->isInstructor() && $user->taughtCourses()->exists()) {
             return $this->error('Reassign this instructor\'s courses before deleting the account');
         }
 
